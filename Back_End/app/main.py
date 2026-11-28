@@ -222,24 +222,61 @@ def saveTargetAs(targetId: str, body: TargetSaveAsRequest, userId: str = Depends
     target["review_summary"] = getReviewSummary(supabaseClient, copied["id"])
     return target
 
+def reviewFilters(
+    minRating: Optional[int] = Query(None, ge=1, le=5),
+    maxRating: Optional[int] = Query(None, ge=1, le=5),
+    startDate: Optional[datetime] = Query(None),
+    endDate: Optional[datetime] = Query(None),
+) -> dict:
+    """S3-016: the rating and date filters of a review request. Every bound is inclusive.
+    Dates are instants; one without a time zone is read as UTC."""
+    startDate, endDate = (d.replace(tzinfo=timezone.utc) if d and d.tzinfo is None else d for d in (startDate, endDate))
+    if minRating is not None and maxRating is not None and minRating > maxRating:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The minimum rating cannot be higher than the maximum rating.")
+    if startDate and endDate and startDate > endDate:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The start date cannot be after the end date.")
+    return {"minRating": minRating, "maxRating": maxRating, "startDate": startDate, "endDate": endDate}
+
+
+def applyReviewFilters(query, filters: dict):
+    """Adds the active filters to a reviews query (they combine with AND). A review without a
+    date has a NULL reviewed_at, which never passes a date comparison, so it is left out."""
+    if not isinstance(filters, dict):  # the route was called directly, without FastAPI: no filters
+        return query
+    if filters["minRating"] is not None:
+        query = query.gte("rating", filters["minRating"])
+    if filters["maxRating"] is not None:
+        query = query.lte("rating", filters["maxRating"])
+    if filters["startDate"]:
+        query = query.gte("reviewed_at", filters["startDate"].isoformat())
+    if filters["endDate"]:
+        query = query.lte("reviewed_at", filters["endDate"].isoformat())
+    return query
+
+
 @app.get("/api/targets/{targetId}/reviews")
 def getTargetReviews(
     targetId: str,
     userId: str = Depends(getCurrentUserId),
     limit: Optional[int] = Query(None, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    filters: dict = Depends(reviewFilters),
 ):
     verifyTargetOwnership(targetId, userId)
-    query = (
-        supabaseClient.table("reviews")
-        .select("*")
-        .eq("analysis_target_id", targetId)
-        .order("reviewed_at", desc=True, nullsfirst=False)
-        .order("id")
-    )
+    query = applyReviewFilters(
+        supabaseClient.table("reviews").select("*").eq("analysis_target_id", targetId), filters
+    ).order("reviewed_at", desc=True, nullsfirst=False).order("id")
     if limit is not None:
         query = query.range(offset, offset + limit - 1)
     return query.execute().data
+
+
+@app.get("/api/targets/{targetId}/reviews/count")
+def countTargetReviews(targetId: str, userId: str = Depends(getCurrentUserId), filters: dict = Depends(reviewFilters)):
+    """S3-016: how many of the target's stored reviews match the filters."""
+    verifyTargetOwnership(targetId, userId)
+    query = supabaseClient.table("reviews").select("id", count="exact", head=True).eq("analysis_target_id", targetId)
+    return {"count": applyReviewFilters(query, filters).execute().count or 0}
 
 EXPORT_PAGE_SIZE = 1000  # the database returns at most 1000 rows per request
 CSV_COLUMNS = [

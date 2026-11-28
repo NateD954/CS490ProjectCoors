@@ -39,3 +39,12 @@ export type Review = {
   text: string;
   date: string | null; // ISO timestamp when Google gave one
 };
+
+// S3-016: the filters applied to the review list. A missing field means "no limit".
+// Ratings are 1-5 and dates are calendar days ("YYYY-MM-DD"); every bound is inclusive.
+export type ReviewFilters = {
+  minRating?: number;
+  maxRating?: number;
+  startDate?: string;
+  endDate?: string;
+};
