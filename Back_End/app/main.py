@@ -68,7 +68,7 @@ GEMINI_TIMEOUT_SECONDS = 45
 
 # S3-013: the model names the reviews behind its answer by tag, on a last line like "EVIDENCE: R2, R7".
 # Only the tags are trusted. The review text and rating shown to the user are read from the database.
-MAX_SUPPORTING_REVIEWS = 5
+# S3-014: the line lists every relevant review, best first. The UI shows the first few and can expand.
 SUPPORTING_REVIEW_FIELDS = "id,rating,review_text,reviewed_at"
 EVIDENCE_LINE = re.compile(r"^[ \t]*EVIDENCE:(.*)$", re.IGNORECASE | re.MULTILINE)
 
@@ -89,7 +89,7 @@ def splitAnswerAndEvidence(text: str, cited: dict) -> tuple:
         review = cited.get(int(number))
         if review and review.get("id") and review not in reviews:
             reviews.append(review)
-    return EVIDENCE_LINE.sub("", text).strip(), [supportingReview(r) for r in reviews[:MAX_SUPPORTING_REVIEWS]]
+    return EVIDENCE_LINE.sub("", text).strip(), [supportingReview(r) for r in reviews]
 
 JOB_STATUS_TO_UI = {"pending": "in_progress", "running": "in_progress", "completed": "completed", "failed": "failed"}
 STALE_JOB_AFTER = timedelta(minutes=10)
@@ -413,7 +413,8 @@ def ask_review_question(targetId: str, request: QuestionRequest, userId: str = D
         "the active business's provided reviews."
         "Respond in clean plain text only. Do not use markdown formatting such as asterisks (** or *), hashtags (#), or backticks."
         " Each review ends with a tag such as [R3]. After the answer, add one final line in the form "
-        "'EVIDENCE: R2, R7' listing the tags of the two to five reviews that best support the answer. "
+        "'EVIDENCE: R2, R7' listing the tags of every review that is relevant to the answer, starting "
+        "with the ones that support it best. "
         "Use only tags that appear in the review evidence. If you decline the question or the reviews "
         "lack sufficient evidence, write 'EVIDENCE: none'. Do not mention the tags anywhere else."
     )
@@ -498,7 +499,7 @@ def get_qa_history(targetId: str, userId: str = Depends(getCurrentUserId)):
         )
         found.update({r["id"]: supportingReview(r) for r in rows})
     for e in entries:
-        saved = (e.pop("supporting_review_ids", None) or [])[:MAX_SUPPORTING_REVIEWS]
+        saved = e.pop("supporting_review_ids", None) or []
         e["supporting_reviews"] = [found[i] for i in saved if i in found]
     return entries
 

@@ -126,6 +126,58 @@ describe("ReviewQA", () => {
     expect(screen.getAllByText("Supporting reviews")).toHaveLength(1); // none under the second answer
   });
 
+  // S3-014
+  it("expands to every relevant review and collapses back to five", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/history")) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: "m1", question: "Q one", answer: "A one", supporting_reviews: [1, 2, 3, 4, 5, 6, 7].map(review) },
+          ],
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    setup();
+
+    const expand = await screen.findByRole("button", { name: "Show all 7 relevant reviews" });
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    // The note separates these from the full dataset shown elsewhere on the page.
+    expect(screen.getByText(/Showing 5 of 7 reviews relevant to this answer\. This is\s+not the complete review dataset\./)).toBeTruthy();
+
+    fireEvent.click(expand);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    expect(screen.getByText("Stored review 7")).toBeTruthy();
+    expect(screen.getByText(/Showing 7 of 7 reviews/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.queryByText("Stored review 7")).toBeNull();
+  });
+
+  it("offers no expand control when five or fewer reviews are relevant", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/history")) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: "m1", question: "Q one", answer: "A one", supporting_reviews: [1, 2, 3, 4, 5].map(review) },
+          ],
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    setup();
+
+    expect(await screen.findByText("Stored review 5")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /relevant reviews/ })).toBeNull();
+  });
+
   it("shows a single supporting review when only one is valid, and none when there are none", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (String(url).endsWith("/history")) {
