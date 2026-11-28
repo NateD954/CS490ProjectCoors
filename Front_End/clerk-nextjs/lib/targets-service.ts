@@ -4,7 +4,7 @@
 // app/api/backend/[...path]/route.ts.
 // ---------------------------------------------------------------------------
 import { PLATFORM_LABELS, TEAM_PLATFORM } from "./config";
-import type { AnalysisTarget, IngestionStatus, NewTargetInput, Review } from "./types";
+import type { AnalysisTarget, IngestionStatus, NewTargetInput, Review, ReviewFilters } from "./types";
 import { hasErrors, validateTargetInput, type FieldErrors } from "./validation";
 
 const BASE = "/api/backend";
@@ -189,10 +189,11 @@ type ReviewRow = { id: string; rating: number; review_text: string | null; revie
 export async function listReviews(
   targetId: string,
   offset: number,
-  limit: number = REVIEWS_PAGE_SIZE
+  limit: number = REVIEWS_PAGE_SIZE,
+  filters: ReviewFilters = {}
 ): Promise<{ reviews: Review[]; hasMore: boolean }> {
   const rows = await request<ReviewRow[]>(
-    `/targets/${encodeURIComponent(targetId)}/reviews?limit=${limit + 1}&offset=${offset}`
+    `/targets/${encodeURIComponent(targetId)}/reviews?limit=${limit + 1}&offset=${offset}${filterQuery(filters, "&")}`
   );
   return {
     reviews: rows.slice(0, limit).map((r) => ({
@@ -203,6 +204,28 @@ export async function listReviews(
     })),
     hasMore: rows.length > limit,
   };
+}
+
+// ----- Review filters (S3-016) ----------------------------------------------
+
+// The filters as query text. A chosen day covers that whole day in the user's time zone,
+// the same zone the review dates are shown in, so the list and the filter agree.
+function filterQuery(filters: ReviewFilters, prefix: string): string {
+  const params = new URLSearchParams();
+  if (filters.minRating) params.set("minRating", String(filters.minRating));
+  if (filters.maxRating) params.set("maxRating", String(filters.maxRating));
+  if (filters.startDate) params.set("startDate", new Date(`${filters.startDate}T00:00:00`).toISOString());
+  if (filters.endDate) params.set("endDate", new Date(`${filters.endDate}T23:59:59.999`).toISOString());
+  const text = params.toString();
+  return text ? prefix + text : "";
+}
+
+// How many of the target's stored reviews match the filters.
+export async function countReviews(targetId: string, filters: ReviewFilters = {}): Promise<number> {
+  const result = await request<{ count: number }>(
+    `/targets/${encodeURIComponent(targetId)}/reviews/count${filterQuery(filters, "?")}`
+  );
+  return result.count;
 }
 
 // ----- Export the stored reviews as a CSV file -----------------------------
