@@ -129,13 +129,17 @@ def test_unknown_tags_and_reviews_of_other_targets_are_rejected(app, model):
     assert "Bakery secret" not in str(result)
 
 
-def test_at_most_five_reviews_are_shown_and_repeats_are_ignored(app, model):
+def test_every_relevant_review_is_returned_in_the_models_order_and_repeats_are_ignored(app, model):
+    # S3-014: the larger relevant set is kept, best first. The UI decides how many to show.
     cafe = app.add_target("cafe", *CAFE)
-    model.will_answer("Lots to like.\nEVIDENCE: R1, R1, R2, R3, R4, R5, R6")
+    model.will_answer("Lots to like.\nEVIDENCE: R6, R6, R2, R3, R4, R5, R1, R99")
 
     ids = [r["id"] for r in app.ask(cafe)["supporting_reviews"]]
 
-    assert ids == [f"cafe-review-{n}" for n in (1, 2, 3, 4, 5)]
+    assert ids == [f"cafe-review-{n}" for n in (6, 2, 3, 4, 5, 1)]
+    assert app.db.tables["qa_history"][0]["supporting_review_ids"] == ids
+    assert [r["id"] for r in app.history(cafe)[0]["supporting_reviews"]] == ids
+    assert "every review that is relevant" in model.system_text
 
 
 @pytest.mark.parametrize("answer", ["Nothing on parking.\nEVIDENCE: none", "Nothing on parking.", "Hm.\nEVIDENCE: R42"])
