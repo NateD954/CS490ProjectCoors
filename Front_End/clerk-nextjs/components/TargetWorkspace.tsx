@@ -14,6 +14,7 @@ import { ExportReviewsButton } from "./ExportReviewsButton";
 import { ExportAnalysisButton } from "./ExportAnalysisButton";
 import { RenameTarget } from "./RenameTarget";
 import { SaveAsTarget } from "./SaveAsTarget";
+import { DeleteTarget } from "./DeleteTarget";
 
 type LoadState = "loading" | "ready" | "missing" | "error";
 
@@ -140,6 +141,9 @@ export function TargetWorkspace({ id, onLoaded }: { id: string; onLoaded?: (t: A
             </Detail>
             <Detail label="Save as">
               <SaveAsTarget id={target.id} name={target.name} />
+            </Detail>
+            <Detail label="Delete">
+              <DeleteTarget id={target.id} name={target.name} />
             </Detail>
             <Detail label="Review platform">{target.platform}</Detail>
             <Detail label="Source">

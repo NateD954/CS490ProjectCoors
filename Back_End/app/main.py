@@ -18,6 +18,7 @@ from postgrest.exceptions import APIError
 
 from app.target_rename import updateTargetName
 from app.target_copy import copyTarget
+from app.target_delete import deleteTarget
 from app.analysis_names import cleanName
 
 from app.db import supabaseClient
@@ -253,6 +254,17 @@ def applyReviewFilters(query, filters: dict):
         query = query.lte("reviewed_at", filters["endDate"].isoformat())
     return query
 
+@app.delete("/api/targets/{targetId}", status_code=status.HTTP_204_NO_CONTENT)
+def deleteTargetEndpoint(targetId: str, userId: str = Depends(getCurrentUserId)):
+    """S3-005: permanently delete an analysis with its reviews, ingestion records and Q&A history."""
+    verifyTargetOwnership(targetId, userId)  # 404 if missing, 403 if it belongs to someone else
+
+    try:
+        deleteTarget(supabaseClient, targetId, userId)
+    except Exception as error:
+        logger.warning("Delete failed for target %s: %s", targetId, type(error).__name__)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not delete this analysis. Please try again.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @app.get("/api/targets/{targetId}/reviews")
 def getTargetReviews(
