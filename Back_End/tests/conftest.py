@@ -71,6 +71,11 @@ def refreshRpc(db, name, params):
                 raise RuntimeError("Attempt is no longer active")
             if getattr(db, "failPromotion", False):
                 raise RuntimeError("Promotion failed")
+            # Like the real function, one refresh stamps all its reviews with the same time, and a later
+            # refresh always gets a later one. A fixed clock keeps that true on Windows, where
+            # datetime.now() only changes every ~16 ms and two refreshes can otherwise tie.
+            db.ingestClock = getattr(db, "ingestClock", 0) + 1
+            stamp = (datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=db.ingestClock)).isoformat()
             keys = set()
             for row in params["p_reviews"]:
                 def key(r):
@@ -86,9 +91,9 @@ def refreshRpc(db, name, params):
                 keys.add(identity)
                 match = next((r for r in db.tables["reviews"] if r["analysis_target_id"] == targetId and key(r) == identity), None)
                 if match:
-                    match.update(row, ingested_at=datetime.now(timezone.utc).isoformat())
+                    match.update(row, ingested_at=stamp)
                 else:
-                    db.table("reviews").insert({**row, "ingested_at": datetime.now(timezone.utc).isoformat()}).execute()
+                    db.table("reviews").insert({**row, "ingested_at": stamp}).execute()
             job.update(status="completed", reviews_ingested=len(keys),
                        reviews_skipped=params["p_skipped"] + len(params["p_reviews"]) - len(keys),
                        completed_at=datetime.now(timezone.utc).isoformat(), error_message=None)
@@ -144,7 +149,8 @@ class Call:
         assert head.startswith("Review Evidence:\n"), "The prompt has no 'Review Evidence:' section."
         lines = head[len("Review Evidence:\n"):].split("\n")
         assert all(line.startswith("- ") for line in lines), f"Evidence lines must start with '- ': {lines}"
-        return [line[2:] for line in lines]
+        # S3-013: each line ends with a tag such as " [R3]", which is not part of the review text.
+        return [re.sub(r" \[R\d+\]$", "", line[2:]) for line in lines]
 
     @property
     def question(self):
