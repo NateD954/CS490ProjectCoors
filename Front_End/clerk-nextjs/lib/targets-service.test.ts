@@ -4,6 +4,7 @@ import {
   TargetValidationError,
   createTarget,
   getTarget,
+  countReviews,
   listReviews,
   listTargets,
   startIngestion,
@@ -374,5 +375,45 @@ describe("listReviews", () => {
     await listReviews("a b", 0);
 
     expect(calls()[0][0]).toBe("/api/backend/targets/a%20b/reviews?limit=6&offset=0");
+  });
+});
+
+// ---- review filters (S3-016) ---------------------------------------------------
+
+describe("review filters", () => {
+  // A chosen day covers the whole day in the user's time zone.
+  const startOf = (d: string) => encodeURIComponent(new Date(`${d}T00:00:00`).toISOString());
+  const endOf = (d: string) => encodeURIComponent(new Date(`${d}T23:59:59.999`).toISOString());
+
+  it("adds the rating and date filters to the review request", async () => {
+    routes(() => reply([]));
+
+    await listReviews("t1", 5, undefined, { minRating: 2, maxRating: 4, startDate: "2026-03-01", endDate: "2026-03-31" });
+
+    expect(calls()[0][0]).toBe(
+      `/api/backend/targets/t1/reviews?limit=6&offset=5&minRating=2&maxRating=4&startDate=${startOf("2026-03-01")}&endDate=${endOf("2026-03-31")}`
+    );
+  });
+
+  it("sends only the filters that are set", async () => {
+    routes(() => reply([]));
+
+    await listReviews("t1", 0, undefined, { maxRating: 2 });
+
+    expect(calls()[0][0]).toBe("/api/backend/targets/t1/reviews?limit=6&offset=0&maxRating=2");
+  });
+
+  it("counts the reviews that match the filters", async () => {
+    routes(() => reply({ count: 7 }));
+
+    expect(await countReviews("a b", { minRating: 4 })).toBe(7);
+    expect(calls()[0][0]).toBe("/api/backend/targets/a%20b/reviews/count?minRating=4");
+  });
+
+  it("counts every review when no filters are given", async () => {
+    routes(() => reply({ count: 12 }));
+
+    expect(await countReviews("t1")).toBe(12);
+    expect(calls()[0][0]).toBe("/api/backend/targets/t1/reviews/count");
   });
 });

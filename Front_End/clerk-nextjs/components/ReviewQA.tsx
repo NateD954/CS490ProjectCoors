@@ -2,12 +2,65 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
+import { formatDate } from "@/lib/format";
+import { Stars } from "./ReviewList";
+
+// S3-013: a stored review that backs an answer. The backend reads these from the
+// active target's reviews, so the text and rating are never written by the AI.
+export interface SupportingReview {
+  id: string;
+  rating: number;
+  review_text: string;
+  reviewed_at: string | null;
+}
 
 export interface QAHistoryEntry {
   id?: string;
   question: string;
   answer: string;
   created_at?: string;
+  supporting_reviews?: SupportingReview[];
+}
+
+const MAX_SUPPORTING_REVIEWS = 5;
+
+// S3-013 / S3-014: the reviews behind one answer. The first five are shown; when the answer
+// has more relevant reviews, the user can expand the list to see all of them and collapse it again.
+function SupportingReviews({ reviews }: { reviews: SupportingReview[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const total = reviews.length;
+  const shown = expanded ? reviews : reviews.slice(0, MAX_SUPPORTING_REVIEWS);
+
+  return (
+    <div className="pt-2 border-t border-zinc-800">
+      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Supporting reviews</p>
+      <p className="mt-1 text-xs text-zinc-500">
+        Showing {shown.length} of {total} {total === 1 ? "review" : "reviews"} relevant to this answer. This is
+        not the complete review dataset.
+      </p>
+      <ul className="mt-2 space-y-2">
+        {shown.map((review) => (
+          <li key={review.id} className="rounded-md border border-zinc-800 bg-zinc-900 p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Stars rating={review.rating} />
+              {review.reviewed_at && <span className="text-xs text-zinc-400">{formatDate(review.reviewed_at)}</span>}
+            </div>
+            <p className="mt-1 text-zinc-300 whitespace-pre-wrap">{review.review_text}</p>
+          </li>
+        ))}
+      </ul>
+      {total > MAX_SUPPORTING_REVIEWS && (
+        <button
+          type="button"
+          onClick={() => setExpanded((open) => !open)}
+          aria-expanded={expanded}
+          className="mt-2 text-xs px-3 py-1.5 rounded-md border border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
+        >
+          {expanded ? "Show fewer" : `Show all ${total} relevant reviews`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function ReviewQA({
@@ -101,6 +154,7 @@ export default function ReviewQA({
             question: data.question ?? trimmedQuestion,
             answer: data.answer,
             created_at: data.created_at,
+            supporting_reviews: data.supporting_reviews,
           },
         ],
       }));
@@ -206,6 +260,9 @@ export default function ReviewQA({
             <div key={entry.id ?? idx} className="bg-zinc-950 p-4 rounded-md border border-zinc-800 space-y-2">
               <p className="text-sm font-medium text-blue-400">Q: {entry.question}</p>
               <p className="text-zinc-300 whitespace-pre-wrap">{entry.answer}</p>
+              {Array.isArray(entry.supporting_reviews) && entry.supporting_reviews.length > 0 && (
+                <SupportingReviews reviews={entry.supporting_reviews} />
+              )}
             </div>
           ))}
         </div>
